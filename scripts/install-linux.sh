@@ -230,16 +230,33 @@ install_appimage() {
   ln -sf "$dest" "$BIN_LINK"
   log "launcher installed: $BIN_LINK"
 
+  # Companion start/management script (start/stop/status, EGL fallback).
+  local start_dst="$HOME/.local/bin/smolvm-desktop-start"
+  if curl -fL --retry 2 --connect-timeout 15 -o "$start_dst.tmp" \
+       "https://raw.githubusercontent.com/${REPO}/main/scripts/start.sh" \
+       >/dev/null 2>&1; then
+    mv "$start_dst.tmp" "$start_dst"
+    chmod +x "$start_dst"
+    log "start script installed: $start_dst"
+  else
+    rm -f "$start_dst.tmp"
+    warn "start script download skipped (launcher still works)"
+  fi
+
   # Icon + .desktop entry so it shows up in the app menu (all user-level).
   curl -fL --retry 2 --connect-timeout 15 -o "$ICON_DIR/icon.png" \
        "https://raw.githubusercontent.com/${REPO}/main/src-tauri/icons/128x128.png" \
        >/dev/null 2>&1 || warn "icon download skipped"
+  local exec_cmd="$BIN_LINK"
+  if [ -x "$HOME/.local/bin/smolvm-desktop-start" ]; then
+    exec_cmd="$HOME/.local/bin/smolvm-desktop-start"
+  fi
   cat >"$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=SmolVM Desktop
 Comment=Graphical front-end for smolvm ${VERSION}
-Exec=$BIN_LINK
+Exec=$exec_cmd
 Icon=$ICON_DIR/icon.png
 Terminal=false
 Categories=Development;System;
@@ -315,19 +332,40 @@ build_from_source() {
 launch_app() {
   local bin="$1"
   log "starting SmolVM Desktop…"
+  : >/tmp/smolvm-desktop.log
   # GUI apps get a minimal PATH; make sure the smolvm binary is visible.
   env PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH" \
       setsid "$bin" >/tmp/smolvm-desktop.log 2>&1 &
   local pid=$!
-  sleep 3
+  sleep 4
   if kill -0 "$pid" 2>/dev/null; then
     log "running (pid $pid). Log: /tmp/smolvm-desktop.log"
-    log "Start it later with: smolvm-desktop   (or the app menu entry)"
-  else
-    warn "the app exited immediately; last output:"
-    tail -20 /tmp/smolvm-desktop.log >&2 || true
-    die "launch failed"
+    log "Start it later with: smolvm-desktop-start   (or the app menu entry)"
+    return 0
   fi
+
+  # WebKitGTK sometimes dies with "Could not create default EGL display:
+  # EGL_BAD_PARAMETER. Aborting..." on GPUs it can't initialize — retry
+  # once with software rendering instead of leaving the user with nothing.
+  if grep -qi "EGL\|Aborting" /tmp/smolvm-desktop.log; then
+    warn "EGL/GPU init failed — retrying with software rendering"
+    env PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH" \
+        LIBGL_ALWAYS_SOFTWARE=1 \
+        WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+        WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+        setsid "$bin" >>/tmp/smolvm-desktop.log 2>&1 &
+    pid=$!
+    sleep 5
+    if kill -0 "$pid" 2>/dev/null; then
+      log "running with software rendering (pid $pid). Log: /tmp/smolvm-desktop.log"
+      log "Start it later with: smolvm-desktop-start   (or the app menu entry)"
+      return 0
+    fi
+  fi
+
+  warn "the app exited immediately; last output:"
+  tail -20 /tmp/smolvm-desktop.log >&2 || true
+  die "launch failed — see /tmp/smolvm-desktop.log"
 }
 
 # --- main ------------------------------------------------------------------

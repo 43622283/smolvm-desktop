@@ -8,10 +8,19 @@ use tauri::{RunEvent, WindowEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // Must be registered first: a second launch (desktop icon, start.sh,
+        // .deb binary…) hands its argv to the running instance and exits, so
+        // we just re-show the window — critical because closing the window
+        // only hides it to the tray, and users then re-launch to get it back.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            tray::show_main_window(app);
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             tray::setup(app.handle())?;
+            // Belt and braces: never start with the main window hidden.
+            tray::show_main_window(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

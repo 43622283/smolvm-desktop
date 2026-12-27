@@ -85,6 +85,18 @@ Useful flags (run the script from a checkout instead of `| bash` for these):
 (never persist passwordless sudo), `--no-launch` (install only),
 `--help`.
 
+The installer also drops a management script at
+`~/.local/bin/smolvm-desktop-start`:
+
+```bash
+smolvm-desktop-start            # start (or bring the window up if running)
+smolvm-desktop-start --status   # process, window visibility, smolvm, kvm, log
+smolvm-desktop-start --show     # same as above — recovers a hidden window
+smolvm-desktop-start --stop     # quit the app
+smolvm-desktop-start --follow   # start and tail the app log
+smolvm-desktop-start --foreground  # run in this terminal
+```
+
 ### Option B — build from source
 
 This takes about 5–10 minutes on a first build and produces a normal native
@@ -201,6 +213,17 @@ Header buttons: **Start / Stop**, **Restart**, **Edit**, **Delete**.
 
 ### Troubleshooting
 
+- **Launched it and nothing appears** —
+  1. Wait ~20–30 s the first time: WebKitGTK warms up slowly on software
+     GPUs (the log may show `Could not create default EGL display:
+     EGL_BAD_PARAMETER. Aborting...`; the start script detects this and
+     relaunches with software rendering automatically).
+  2. The window may be **hidden in the tray**: closing the window only hides
+     it, it does not quit. Run `smolvm-desktop-start --show` (or launch from
+     the menu again — the app is single-instance and re-shows its window),
+     or use the tray icon's *Open*.
+  3. `smolvm-desktop-start --status` tells you exactly which of these you
+     are in; the log is printed there too.
 - **`Engine: off`** — smolvm isn't on `PATH`; set the binary path in
   Settings (the status bar shows the version it resolved). The app targets
   the smolvm release matching its own version number (1.45.13); other
