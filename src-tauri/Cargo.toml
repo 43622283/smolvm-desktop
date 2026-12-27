@@ -1,6 +1,6 @@
 [package]
 name = "smolvm-desktop"
-version = "1.45.13+1"
+version = "1.45.13+2"
 description = "SmolVM Desktop — local VM management UI"
 authors = ["北京老李"]
 edition = "2021"

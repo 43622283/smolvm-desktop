@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO="43622283/smolvm-desktop"
-VERSION="${SMOLVM_DESKTOP_VERSION:-1.45.13+1}"
+VERSION="${SMOLVM_DESKTOP_VERSION:-1.45.13+2}"
 INSTALL_DIR="${SMOLVM_DESKTOP_HOME:-$HOME/Applications}"
 BIN_LINK="$HOME/.local/bin/smolvm-desktop"
 ICON_DIR="$HOME/.local/share/icons/smolvm-desktop"
