@@ -213,11 +213,15 @@ Header buttons: **Start / Stop**, **Restart**, **Edit**, **Delete**.
 
 ### Troubleshooting
 
-- **Launched it and nothing appears** —
-  1. Wait ~20–30 s the first time: WebKitGTK warms up slowly on software
-     GPUs (the log may show `Could not create default EGL display:
-     EGL_BAD_PARAMETER. Aborting...`; the start script detects this and
-     relaunches with software rendering automatically).
+- **Launched it and nothing appears (blank window)** —
+  1. On hosts whose GL/gtk stack is newer than the AppImage's bundled
+     libraries, the bundled WebKit dies with `Could not create default EGL
+     display: EGL_BAD_PARAMETER. Aborting...` and the window stays empty.
+     `smolvm-desktop-start` detects this and automatically re-launches
+     against the **host libraries** (a one-time ~263 MB extraction under
+     `~/.local/share/smolvm-desktop/appimage`). Installing the **.deb** from
+     the release page has the same effect by design (needs your sudo password
+     once) and skips the extraction.
   2. The window may be **hidden in the tray**: closing the window only hides
      it, it does not quit. Run `smolvm-desktop-start --show` (or launch from
      the menu again — the app is single-instance and re-shows its window),

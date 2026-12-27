@@ -365,6 +365,14 @@ build_from_source() {
 # --- launch ----------------------------------------------------------------
 launch_app() {
   local bin="$1"
+  # Prefer the management script: it detects the bundled-WebKit/GL failure,
+  # falls back to a host-library copy, and handles single-instance + logging.
+  if [ -x "$HOME/.local/bin/smolvm-desktop-start" ]; then
+    if "$HOME/.local/bin/smolvm-desktop-start"; then
+      return 0
+    fi
+    warn "start script failed — falling back to a direct launch"
+  fi
   log "starting SmolVM Desktop…"
   : >/tmp/smolvm-desktop.log
   # GUI apps get a minimal PATH; make sure the smolvm binary is visible.

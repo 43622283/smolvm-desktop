@@ -16,6 +16,7 @@
 set -euo pipefail
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/smolvm-desktop"
+HOST_LIBS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/smolvm-desktop/appimage"
 LOG_FILE="$STATE_DIR/app.log"
 PID_FILE="$STATE_DIR/app.pid"
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
@@ -182,40 +183,111 @@ start_app() {
   fi
 
   log "starting SmolVM Desktop…"
+  # Rotate so stale EGL errors from a previous build can't trigger the
+  # host-library fallback for a fixed build.
+  if [ -s "$LOG_FILE" ]; then
+    mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+  fi
   : >>"$LOG_FILE"
   LAUNCHED_PID=""
   launch_once "$app"
   echo "$LAUNCHED_PID" >"$PID_FILE"
 
-  # First attempt: give the webview a moment to map its window.
+  # First attempt: give the webview a moment to map its window. Note the
+  # AppImage's outer process stays alive even when its WebProcess crashes,
+  # so a live pid alone is NOT success — the log decides.
   sleep 4
-  if kill -0 "$LAUNCHED_PID" 2>/dev/null; then
+  if kill -0 "$LAUNCHED_PID" 2>/dev/null &&
+     ! tail -30 "$LOG_FILE" 2>/dev/null | grep -qi "EGL_BAD_PARAMETER\|Aborting"; then
     log "running (pid $LAUNCHED_PID), window: $(window_state)"
     log "log: $LOG_FILE"
     return 0
   fi
 
-  # Died fast. On some GPUs WebKitGTK fails with
-  # "Could not create default EGL display: EGL_BAD_PARAMETER. Aborting..." —
-  # retry once with software rendering before giving up.
-  if tail -20 "$LOG_FILE" 2>/dev/null | grep -qi "EGL\|Aborting"; then
-    warn "EGL/GPU init failed — retrying with software rendering"
-    launch_once "$app" \
-      LIBGL_ALWAYS_SOFTWARE=1 \
-      WEBKIT_DISABLE_COMPOSITING_MODE=1 \
-      WEBKIT_DISABLE_DMABUF_RENDERER=1
-    echo "$LAUNCHED_PID" >"$PID_FILE"
-    sleep 5
-    if kill -0 "$LAUNCHED_PID" 2>/dev/null; then
-      log "running with software rendering (pid $LAUNCHED_PID), window: $(window_state)"
-      log "log: $LOG_FILE"
-      return 0
+  # The AppImage bundles the build machine's libraries (libwebkit2gtk, glib,
+  # gstreamer) and its binary has RUNPATH=$ORIGIN/../lib, so on hosts with a
+  # newer GL/gtk stack the bundled WebKit dies with
+  # "Could not create default EGL display: EGL_BAD_PARAMETER. Aborting..."
+  # and the window stays blank. Software-rendering env vars do NOT fix it —
+  # the only fix is to run the app against the HOST libraries (which is what
+  # the .deb install does). Detect the failure and fall back automatically.
+  if tail -30 "$LOG_FILE" 2>/dev/null | grep -qi "EGL_BAD_PARAMETER\|Aborting"; then
+    warn "bundled WebKit failed on this host's GL stack — switching to host libraries"
+    # Kill the half-alive instance (its WebProcess is already dead).
+    local p
+    for p in $(app_pids "$(basename "$app")"); do
+      kill -TERM "$p" 2>/dev/null || true
+    done
+    sleep 1
+
+    local copy
+    if copy="$(host_libs_copy "$app")" && [ -n "$copy" ]; then
+      launch_host_libs "$copy"
+      sleep 4
+      if kill -0 "$LAUNCHED_PID" 2>/dev/null; then
+        log "running against host libraries (pid $LAUNCHED_PID), window: $(window_state)"
+        log "log: $LOG_FILE"
+        return 0
+      fi
+      warn "host-library launch also failed; last output:"
+      tail -20 "$LOG_FILE" >&2 || true
+      return 1
     fi
+    warn "could not prepare a host-library copy (is libwebkit2gtk-4.1 installed?"
+    warn "  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 — or install the"
+    warn "  .deb from the release page instead of the AppImage)"
   fi
 
   warn "the app exited immediately; last output:"
   tail -20 "$LOG_FILE" >&2 || true
   return 1
+}
+
+# Extract the AppImage once and swap its bundled lib directory for symlinks to
+# the host's, so RUNPATH=$ORIGIN/../lib finds host libraries. Re-extracted
+# automatically when a newer AppImage is installed.
+host_libs_copy() { # host_libs_copy <appimage> -> path (or failure)
+  local app="$1" dest="$HOST_LIBS_DIR" tmp
+  if [ -x "$dest/usr/bin/smolvm-desktop" ] && [ ! "$app" -nt "$dest/.stamp" ]; then
+    printf '%s' "$dest"
+    return 0
+  fi
+  # Host webkit is required for this mode to make sense.
+  [ -d /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 ] || return 1
+
+  # stdout is reserved for the returned path (this runs in $(...)).
+  printf '\033[1;32m==>\033[0m %s\n' "preparing host-library copy (one-time, ~263 MB)…" >&2
+  tmp="$dest.tmp.$$"
+  rm -rf "$tmp"
+  mkdir -p "$tmp"
+  (cd "$tmp" && "$app" --appimage-extract >/dev/null 2>&1) || { rm -rf "$tmp"; return 1; }
+  [ -d "$tmp/squashfs-root/usr/lib" ] || { rm -rf "$tmp"; return 1; }
+
+  # One-time swap: bundled libs aside, host WebKit helpers via symlink.
+  if [ ! -d "$tmp/squashfs-root/usr/lib.bundled" ]; then
+    mv "$tmp/squashfs-root/usr/lib" "$tmp/squashfs-root/usr/lib.bundled"
+    mkdir -p "$tmp/squashfs-root/usr/lib/x86_64-linux-gnu"
+    ln -s /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 \
+      "$tmp/squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1"
+  fi
+
+  rm -rf "$dest"
+  mv "$tmp/squashfs-root" "$dest"
+  rm -rf "$tmp"
+  touch "$dest/.stamp"
+  printf '%s' "$dest"
+}
+
+# Launch the extracted copy from its usr/ dir (helpers resolve relative to cwd).
+launch_host_libs() { # launch_host_libs <copy-dir>
+  local copy="$1"
+  (
+    cd "$copy/usr" || exit 1
+    env PATH="$PATH" nohup ./bin/smolvm-desktop >>"$LOG_FILE" 2>&1 &
+    echo $! >"$PID_FILE"
+  )
+  LAUNCHED_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
+  [ -n "$LAUNCHED_PID" ] || LAUNCHED_PID=0
 }
 
 stop_app() {
