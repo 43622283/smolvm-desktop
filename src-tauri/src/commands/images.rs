@@ -282,14 +282,17 @@ fn parse_prune_output(raw: &str, dry_run: bool, all: bool) -> PruneResult {
     }
 
     let text = raw.trim();
-    if text.contains("No unreferenced layers") || text.contains("No cached images") {
+    // Summary wording varies in case across versions ("Freed …" vs "freed …"),
+    // so match the prose case-insensitively (ASCII-only, byte offsets stable).
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("no unreferenced layers") || lower.contains("no cached images") {
         result.removed_count = Some(0);
         result.reclaimed_bytes = Some(0);
         return result;
     }
 
     // "Would remove N images (SIZE)" / "Removed N images, freed SIZE"
-    if text.contains("Removed") || text.contains("Would remove") {
+    if lower.contains("removed") || lower.contains("would remove") {
         if let Some(n) = extract_number_before(text, " image") {
             result.removed_count = Some(n);
         }
@@ -297,13 +300,13 @@ fn parse_prune_output(raw: &str, dry_run: bool, all: bool) -> PruneResult {
     // "Kept N cached image(s)" leaves all removable images in place. Only
     // meaningful for the image-backed --all path, where nothing was removed
     // from the cache (only unreferenced layers may be freed).
-    if result.removed_count.is_none() && text.contains("Kept") {
+    if result.removed_count.is_none() && lower.contains("kept") {
         result.removed_count = Some(0);
     }
 
     // Prefer the "freed"/"free"/"Would free"/"Would remove ... (SIZE)" value.
     result.reclaimed_bytes = extract_size_after(text, "freed ")
-        .or_else(|| extract_size_after(text, "Would free "))
+        .or_else(|| extract_size_after(text, "would free "))
         .or_else(|| extract_size_after(text, "free "))
         .or_else(|| extract_size_in_parens(text));
 
@@ -324,8 +327,15 @@ fn extract_number_before(text: &str, suffix: &str) -> Option<u64> {
     num.parse().ok()
 }
 
+/// Find `marker` in `text` ignoring ASCII case. Both sides are lowercased
+/// with `to_ascii_lowercase`, which never changes byte offsets, so the
+/// returned index is valid in the original `text`. Markers are ASCII.
+fn find_ignore_ascii(text: &str, marker: &str) -> Option<usize> {
+    text.to_ascii_lowercase().find(&marker.to_ascii_lowercase())
+}
+
 fn extract_size_after(text: &str, marker: &str) -> Option<u64> {
-    let idx = text.find(marker)?;
+    let idx = find_ignore_ascii(text, marker)?;
     let rest = &text[idx + marker.len()..];
     parse_leading_size(rest)
 }
@@ -436,5 +446,12 @@ mod tests {
         );
         assert_eq!(r.removed_count, Some(0));
         assert_eq!(r.reclaimed_bytes, Some(0));
+
+        // Case-insensitive prose: "Freed" / "freed" / "REMOVED".
+        let r = parse_prune_output("Freed 2.5 MiB\n", false, false);
+        assert_eq!(r.reclaimed_bytes, Some((2.5 * 1024.0 * 1024.0_f64).round() as u64));
+        let r = parse_prune_output("REMOVED 3 images, FREED 1.0 GB\n", false, true);
+        assert_eq!(r.removed_count, Some(3));
+        assert_eq!(r.reclaimed_bytes, Some(1024 * 1024 * 1024));
     }
 }
