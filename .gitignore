@@ -1,0 +1,16 @@
+node_modules
+dist
+dist-ssr
+*.local
+
+# Local planning docs
+.plans
+
+# Rust
+src-tauri/target
+src-tauri/gen/schemas
+
+# Editor
+.vscode
+.idea
+.DS_Store
