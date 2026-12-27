@@ -60,9 +60,43 @@ find_app() {
   return 1
 }
 
+# PIDs whose cmdline contains `pat` (literal). `pgrep -f` would treat the
+# pattern as an extended regex and release file names contain `+`, which made
+# a running app look "stopped". Never returns this script's own pid.
+pids_with_cmdline() {
+  local pat="$1" p cmd
+  if [ -d /proc ]; then
+    for p in /proc/[0-9]*; do
+      [ "${p##*/}" = "$$" ] && continue
+      [ -r "$p/cmdline" ] || continue
+      cmd="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true)"
+      case "$cmd" in
+        *"$pat"*) printf '%s\n' "${p##*/}" ;;
+      esac
+    done
+    return 0
+  fi
+  local re
+  re="$(printf '%s' "$pat" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
+  pgrep -f "$re" 2>/dev/null | grep -v "^$$\$" || true
+}
+
+# PIDs whose process name (comm) is exactly `name` — catches the inner app
+# that the AppImage runtime spawns as a child.
+pids_named() {
+  local name="$1" p
+  for p in /proc/[0-9]*; do
+    [ "${p##*/}" = "$$" ] && continue
+    [ -r "$p/comm" ] || continue
+    if [ "$(cat "$p/comm" 2>/dev/null)" = "$name" ]; then
+      printf '%s\n' "${p##*/}"
+    fi
+  done
+}
+
+# Everything that belongs to the app: AppImage runtime(s) + inner process.
 app_pids() {
-  # Match the AppImage / installed binary, never this script itself.
-  pgrep -f "$1" 2>/dev/null | grep -v "^$$\$" || true
+  { pids_with_cmdline "$1"; pids_named "smolvm-desktop"; } | sort -u
 }
 
 is_running() {
@@ -185,19 +219,24 @@ start_app() {
 }
 
 stop_app() {
-  local app="$1" pids
+  local app="$1" pids pid
   pids="$(app_pids "$(basename "$app")")"
   if [ -z "$pids" ]; then
     log "not running"
     return 0
   fi
   log "stopping: ${pids//$'\n'/, }"
-  # SIGTERM first (Tauri shuts down cleanly), escalate after a grace period.
-  kill $pids 2>/dev/null || true
+  # SIGTERM the whole group first: the AppImage runtime is the group leader
+  # and the inner app is its child, so one signal reaches both.
+  for pid in $pids; do
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  done
   sleep 2
   pids="$(app_pids "$(basename "$app")")"
   if [ -n "$pids" ]; then
-    kill -9 $pids 2>/dev/null || true
+    for pid in $pids; do
+      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    done
   fi
   rm -f "$PID_FILE"
   log "stopped"
