@@ -265,7 +265,7 @@ function MachineImagePanel({
                     {[e.os, e.architecture].filter(Boolean).join("/") || "—"}
                   </td>
                   <td className="px-6 py-3 text-fg-muted">
-                    {e.layer_count ?? e.layers.length || "—"}
+                    {(e.layer_count ?? e.layers.length) || "—"}
                   </td>
                 </tr>
               ))}
