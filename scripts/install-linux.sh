@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO="43622283/smolvm-desktop"
-VERSION="${SMOLVM_DESKTOP_VERSION:-1.45.13}"
+VERSION="${SMOLVM_DESKTOP_VERSION:-1.45.13+1}"
 INSTALL_DIR="${SMOLVM_DESKTOP_HOME:-$HOME/Applications}"
 BIN_LINK="$HOME/.local/bin/smolvm-desktop"
 ICON_DIR="$HOME/.local/share/icons/smolvm-desktop"
@@ -176,6 +176,22 @@ file_sha256() {
   fi
 }
 
+# Resolve an asset's download URL from the release API (file names carry the
+# version string, including the `+N` build number, so don't guess). Falls
+# back to the constructed URL when the API is unreachable.
+release_asset_url() { # release_asset_url <name-regex> -> url or empty
+  local re="$1" urls
+  urls="$(curl -fsSL --connect-timeout 10 \
+           "https://api.github.com/repos/${REPO}/releases/tags/v${VERSION}" \
+           2>/dev/null || true)"
+  [ -n "$urls" ] || return 0
+  printf '%s' "$urls" |
+    grep -o '"browser_download_url": *"[^"]*"' |
+    cut -d'"' -f4 |
+    grep -E "$re" |
+    head -1
+}
+
 # sha256 the release asset is published with (GitHub API `digest`), empty if
 # the API is unreachable. Preferred over a size check: a size-correct file can
 # still be corrupt after an interrupted/resumed transfer.
@@ -213,16 +229,24 @@ asset_complete() {
 install_appimage() {
   mkdir -p "$INSTALL_DIR" "$(dirname "$BIN_LINK")" "$ICON_DIR" \
            "$HOME/.local/share/applications"
-  local asset="SmolVM.Desktop_${VERSION}_amd64.AppImage"
-  arch_asset >/dev/null                     # dies on unsupported/unbuilt arch
+  local arch asset url
+  arch="$(arch_asset)"                       # dies on unsupported arch
+  asset="SmolVM.Desktop_${VERSION}_amd64.AppImage"
+  [ "$arch" = "arm64" ] && asset="SmolVM.Desktop_${VERSION}_arm64.AppImage"
+  url="$(release_asset_url "${arch}\\.AppImage$")"
+  if [ -n "$url" ]; then
+    asset="${url##*/}"                       # real published name
+  else
+    url="${RELEASE_URL}/${asset}"
+  fi
   local dest="$INSTALL_DIR/$asset"
 
-  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset"; then
+  if [ -s "$dest" ] && asset_complete "$dest" "$url" "$asset"; then
     log "AppImage verified (sha256): $dest"
   else
-    log "downloading $asset (${RELEASE_URL}/${asset})"
-    fetch "${RELEASE_URL}/${asset}" "$dest"
-    asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset" ||
+    log "downloading $asset ($url)"
+    fetch "$url" "$dest"
+    asset_complete "$dest" "$url" "$asset" ||
       die "downloaded file failed verification — delete it and rerun: $dest"
   fi
   chmod +x "$dest"
@@ -269,14 +293,21 @@ EOF
 
 install_deb() {
   local asset="SmolVM.Desktop_${VERSION}_amd64.deb"
+  local url
+  url="$(release_asset_url 'amd64\\.deb$')"
+  if [ -n "$url" ]; then
+    asset="${url##*/}"
+  else
+    url="${RELEASE_URL}/${asset}"
+  fi
   local dest="$INSTALL_DIR/$asset"
   mkdir -p "$INSTALL_DIR"
-  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset"; then
+  if [ -s "$dest" ] && asset_complete "$dest" "$url" "$asset"; then
     log "deb verified (sha256): $dest"
   else
-    log "downloading $asset"
-    fetch "${RELEASE_URL}/${asset}" "$dest"
-    asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset" ||
+    log "downloading $asset ($url)"
+    fetch "$url" "$dest"
+    asset_complete "$dest" "$url" "$asset" ||
       die "downloaded file failed verification — delete it and rerun: $dest"
   fi
   ensure_sudo

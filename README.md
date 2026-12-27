@@ -6,7 +6,7 @@
 
 <p align="center">
   A graphical front-end for <a href="https://github.com/smol-machines/smolvm">smolvm</a>, the local Linux VM tool.<br/>
-  Release <strong>1.45.13</strong> — tracks the smolvm version it targets. Revised by: 北京老李.
+  Release <strong>1.45.13+1</strong> — tracks the smolvm version it targets, plus this project's own build number (`+N`, bumped every release). Revised by: 北京老李.
 </p>
 
 ---
@@ -52,7 +52,7 @@ Create and run machines through a form instead of `smolvm machine create --image
 Every tag `v*` builds installers for Linux, macOS and Windows via GitHub
 Actions. Grab one from the
 [Releases page](https://github.com/43622283/smolvm-desktop/releases)
-(the version number matches the smolvm release it targets, e.g. `v1.45.13`):
+(the version is `<smolvm version>+<build>`, e.g. `v1.45.13+1`; the build number increments on every release):
 
 | Platform | Asset | Install |
 | --- | --- | --- |
@@ -226,7 +226,7 @@ Header buttons: **Start / Stop**, **Restart**, **Edit**, **Delete**.
      are in; the log is printed there too.
 - **`Engine: off`** — smolvm isn't on `PATH`; set the binary path in
   Settings (the status bar shows the version it resolved). The app targets
-  the smolvm release matching its own version number (1.45.13); other
+  the smolvm release matching its own base version (1.45.13+1 → smolvm 1.45.13); other
   versions work but some fields may be absent.
 - **Linux: machine won't start** — smolvm needs KVM: check `ls -l /dev/kvm`
   and that your user is in the `kvm` group (`sudo usermod -aG kvm $USER`,
