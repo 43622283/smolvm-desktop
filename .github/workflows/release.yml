@@ -24,6 +24,11 @@ jobs:
             args: ""
 
     runs-on: ${{ matrix.platform }}
+    # macOS runners are often unavailable on this account (jobs sit queued
+    # until GitHub cancels them at the 15-minute mark). Never let that fail
+    # the release: Linux and Windows assets are published either way, and
+    # macOS users build from source (README → Install / Option B).
+    continue-on-error: ${{ matrix.platform == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 

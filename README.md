@@ -57,7 +57,7 @@ Actions. Grab one from the
 | Platform | Asset | Install |
 | --- | --- | --- |
 | Windows | `…_x64-setup.exe` or `…_x64_en-US.msi` | Run it (WebView2 is usually preinstalled; if not, install [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)) |
-| macOS | `…_aarch64.dmg` (Apple silicon) / `…_x64.dmg` (Intel) | Drag to Applications. The build is **unsigned** — see Gatekeeper below |
+| macOS | `…_aarch64.dmg` / `…_x64.dmg` when attached to the release¹ | Drag to Applications. The build is **unsigned** — see Gatekeeper below. If no dmg is attached, build from source (Option B) |
 | Debian / Ubuntu | `…_amd64.deb` | `sudo apt install ./smolvm-desktop_*.deb` |
 | Fedora / RHEL | `…_x86_64.rpm` | `sudo rpm -i smolvm-desktop-*.rpm` |
 | any Linux | `…_amd64.AppImage` | `chmod +x SmolVM-Desktop_*.AppImage && ./SmolVM-Desktop_*.AppImage` |
@@ -65,6 +65,11 @@ Actions. Grab one from the
 > **First:** install [smolvm](https://github.com/smol-machines/smolvm) itself and
 > check `smolvm --version` works in a terminal. smolvm-desktop drives that CLI
 > for every operation; it does not bundle a VM engine.
+
+¹ macOS runners are frequently unavailable on this account, so the macOS
+jobs are `continue-on-error` and the release still publishes the Linux and
+Windows assets. Watch the [Actions page](https://github.com/43622283/smolvm-desktop/actions)
+if you need a dmg.
 
 **Linux one-liner** — downloads the AppImage, wires up the menu entry and
 starts it (no root needed; if a system package is missing it asks for your
