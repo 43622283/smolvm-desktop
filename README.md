@@ -6,7 +6,7 @@
 
 <p align="center">
   A graphical front-end for <a href="https://github.com/smol-machines/smolvm">smolvm</a>, the local Linux VM tool.<br/>
-  Release <strong>1.45.13</strong> — tracks the smolvm version it targets. Author: 北京老李.
+  Release <strong>1.45.13</strong> — tracks the smolvm version it targets. Revised by: 北京老李.
 </p>
 
 ---
