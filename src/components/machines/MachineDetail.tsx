@@ -102,7 +102,7 @@ export function MachineDetail({ machine, onBack }: Props) {
               )}
               <span>· network {machine.network ? "on" : "off"}</span>
               {machine.state_reason && (
-                <span title={machine.state}>· {machine.state_reason}</span>
+                <span title={machine.state ?? undefined}>· {machine.state_reason}</span>
               )}
               {Object.entries(machine.labels ?? {}).slice(0, 3).map(([k, v]) => (
                 <span
