@@ -236,6 +236,8 @@ install_appimage() {
   url="$(release_asset_url "${arch}\\.AppImage$")"
   if [ -n "$url" ]; then
     asset="${url##*/}"                       # real published name
+    asset="${asset//%2B/+}"                  # URL-decode for the local file
+    asset="${asset//%20/ }"
   else
     url="${RELEASE_URL}/${asset}"
   fi
@@ -297,6 +299,7 @@ install_deb() {
   url="$(release_asset_url 'amd64\\.deb$')"
   if [ -n "$url" ]; then
     asset="${url##*/}"
+    asset="${asset//%2B/+}"                  # URL-decode for the local file
   else
     url="${RELEASE_URL}/${asset}"
   fi
