@@ -35,7 +35,15 @@ Create and run machines through a form instead of `smolvm machine create --image
 ### Requirements
 
 - **[smolvm](https://github.com/smol-machines/smolvm) installed and on `PATH`.** This app shells out to it for every operation. If it isn't found, the Settings page lets you point at a specific binary.
-- **macOS 11+, Linux (glibc-based, with WebKit2GTK 4.1), or Windows 10+** with [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) installed.
+
+  ```bash
+  brew install smol-machines/tap/smolvm            # macOS (Homebrew)
+  curl -sSL https://smolmachines.com/install.sh | bash   # macOS + Linux
+  ```
+
+  Windows: unzip the `windows-x86_64` [smolvm release](https://github.com/smol-machines/smolvm/releases) and put `smolvm.exe` on `PATH` (needs the [Windows Hypervisor Platform](https://learn.microsoft.com/en-us/virtualization/api/)). Verify with `smolvm --version`.
+- **Hypervisor access:** Linux needs KVM (`/dev/kvm`, user in the `kvm` group), macOS needs macOS 11+, Windows needs the Windows Hypervisor Platform enabled.
+- **App runtime:** macOS 11+, Linux (glibc-based, with WebKit2GTK 4.1), or Windows 10+ with [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) installed.
 
 ## Install
 
@@ -175,7 +183,9 @@ Header buttons: **Start / Stop**, **Restart**, **Edit**, **Delete**.
 ### Troubleshooting
 
 - **`Engine: off`** — smolvm isn't on `PATH`; set the binary path in
-  Settings (the status bar shows the version it resolved).
+  Settings (the status bar shows the version it resolved). The app targets
+  the smolvm release matching its own version number (1.45.13); other
+  versions work but some fields may be absent.
 - **Linux: machine won't start** — smolvm needs KVM: check `ls -l /dev/kvm`
   and that your user is in the `kvm` group (`sudo usermod -aG kvm $USER`,
   then re-login).
