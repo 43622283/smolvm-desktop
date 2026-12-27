@@ -39,9 +39,31 @@ Create and run machines through a form instead of `smolvm machine create --image
 
 ## Install
 
-We aren't shipping signed prebuilt binaries yet, so for now the app needs to be built from source. This takes about 5–10 minutes on a first build and produces a normal native installer for your OS.
+### Option A — download a prebuilt installer (recommended)
 
-### Prerequisites
+Every tag `v*` builds installers for Linux, macOS and Windows via GitHub
+Actions. Grab one from the
+[Releases page](https://github.com/43622283/smolvm-desktop/releases)
+(the version number matches the smolvm release it targets, e.g. `v1.45.13`):
+
+| Platform | Asset | Install |
+| --- | --- | --- |
+| Windows | `…_x64-setup.exe` or `…_x64_en-US.msi` | Run it (WebView2 is usually preinstalled; if not, install [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)) |
+| macOS | `…_aarch64.dmg` (Apple silicon) / `…_x64.dmg` (Intel) | Drag to Applications. The build is **unsigned** — see Gatekeeper below |
+| Debian / Ubuntu | `…_amd64.deb` | `sudo apt install ./smolvm-desktop_*.deb` |
+| Fedora / RHEL | `…_x86_64.rpm` | `sudo rpm -i smolvm-desktop-*.rpm` |
+| any Linux | `…_amd64.AppImage` | `chmod +x SmolVM-Desktop_*.AppImage && ./SmolVM-Desktop_*.AppImage` |
+
+> **First:** install [smolvm](https://github.com/smol-machines/smolvm) itself and
+> check `smolvm --version` works in a terminal. smolvm-desktop drives that CLI
+> for every operation; it does not bundle a VM engine.
+
+### Option B — build from source
+
+This takes about 5–10 minutes on a first build and produces a normal native
+installer for your OS.
+
+#### Prerequisites
 
 1. **Rust** — [rustup.rs](https://rustup.rs).
 2. **Bun** — `curl -fsSL https://bun.sh/install | bash` (or see [bun.sh](https://bun.sh)).
@@ -50,10 +72,10 @@ We aren't shipping signed prebuilt binaries yet, so for now the app needs to be 
    - **Linux (Debian/Ubuntu):** `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`
    - **Windows:** Microsoft C++ Build Tools and WebView2.
 
-### Build
+#### Build
 
 ```bash
-git clone https://github.com/atomicdotdev/smolvm-desktop.git
+git clone https://github.com/43622283/smolvm-desktop.git
 cd smolvm-desktop
 bun install
 bun run tauri build
@@ -70,6 +92,97 @@ The installer lands in `src-tauri/target/release/bundle/`:
 ### macOS Gatekeeper
 
 The macOS build is **unsigned**. On first launch, Gatekeeper will refuse to open it directly. Right-click the app in Finder, choose **Open**, then confirm. Subsequent launches work normally.
+
+## Using smolvm-desktop
+
+The app talks to the same smolvm installation you use from the terminal —
+whatever `smolvm machine ls` shows is what appears here (same machines,
+images, packs and registry config).
+
+### 1. First launch
+
+1. Start the app (Applications menu, or `bun run tauri dev` from source).
+2. Check the **status bar** at the bottom: it shows `Engine: on` plus the
+   smolvm version once the CLI responds.
+3. If it says `Engine: off`, open **Settings → smolvm binary** and point it
+   at your `smolvm` executable (e.g. `~/.local/bin/smolvm`), or make sure
+   `smolvm` is on `PATH`, then use **Test**.
+4. Optional: **Settings → Registries** to add credentials for private
+   image/pull registries (`docker login`-style entries live in smolvm's own
+   config, which this page edits).
+
+### 2. Create a machine
+
+**Machines → New machine**:
+
+- **Mode** — *Persistent* (`smolvm machine create`, survives restarts) or
+  *Ephemeral* (`smolvm machine run`, one-shot).
+- **Source** — an OCI image (`alpine`, `ghcr.io/org/img`), a pack
+  (`.smolmachine` stub/sidecar or a stored checkpoint directory, with an
+  optional `--at` generation), or a Smolfile recipe (path or URL).
+- **Basics** — name, workload command, CPUs / memory / storage / overlay,
+  user.
+- **Network** — `--net`, allow-listed hosts, SSH-agent forwarding; for
+  ephemeral runs the image-pull proxy (`--proxy` / `--no-proxy`).
+- **Mounts / Ports / Environment** — `-v HOST:GUEST[:ro|rw|staged]`,
+  `-p HOST:GUEST[/udp]`, `KEY=VALUE` env, workdir, init commands.
+- **Secrets** — host env var, file or keychain item injected as a guest env
+  var (`--secret-env` / `--secret-file` / `--secret-keychain`); only the
+  reference is stored, never the value.
+- **Restart & health** — persisted into the machine record so
+  `smolvm machine monitor` can enforce it.
+- **Labels & runtime** — `--label KEY=VALUE` metadata plus auto-ports,
+  docker socket, host proxy / host CA toggles.
+
+Press **Create**; the machine opens on its **Logs** tab.
+
+### 3. Work with a machine
+
+Open a machine from the list; every machine has these tabs:
+
+| Tab | What it does |
+| --- | --- |
+| **Logs** | Streams the workload's output (`workload.log`), readable even while stopped |
+| **Inspect** | The raw `machine ls -v --json` record as a tree |
+| **Exec** | Interactive shell / one-off commands streamed live (machine must be running) |
+| **Run** | Run a command in `sh -c` and watch stdout/stderr + exit code |
+| **Files** | Browse the guest filesystem (running only) |
+| **Ports** | Published ports, UDP included, plus the auto-ports note |
+| **Stats** | CPU / RSS sampled from the VMM process tree |
+| **Monitor** | Start/stop a background `smolvm machine monitor` that enforces the restart & health policy, with per-session overrides (seconds) |
+
+Header buttons: **Start / Stop**, **Restart**, **Edit**, **Delete**.
+
+- While a machine is **running**, the Edit dialog allows labels, env vars,
+  TCP ports and egress policy (smolvm applies them live); mounts, resources,
+  workdir and GPU stay disabled until you stop it.
+- **paused / frozen** machines accept label edits only — stop them first for
+  anything else.
+
+### 4. Pages
+
+- **Images** — cached images per machine with used/total storage and a
+  dry-run **Prune** preview (`machine images` / `machine prune`).
+- **Packs** — *Local* lists cached registry artifacts and local packs with
+  their kind (stub / sidecar / single-file / checkpoint), **Info** prints the
+  manifest, **Run** executes it; *Build* drives `pack create`; *Push / Pull*
+  moves artifacts to a registry and can inspect a remote ref.
+- **Volumes** — every mount grouped by `HOST:GUEST` with its mode.
+- **Stats** — host + per-machine CPU/memory dashboard.
+- **Settings** — smolvm binary override, registries, poll interval,
+  destructive-action confirmation.
+
+### Troubleshooting
+
+- **`Engine: off`** — smolvm isn't on `PATH`; set the binary path in
+  Settings (the status bar shows the version it resolved).
+- **Linux: machine won't start** — smolvm needs KVM: check `ls -l /dev/kvm`
+  and that your user is in the `kvm` group (`sudo usermod -aG kvm $USER`,
+  then re-login).
+- **Pull fails** — add registry credentials under Settings → Registries, or
+  set an image-pull proxy for ephemeral runs.
+- **App won't open (macOS)** — the build is unsigned; right-click → **Open**
+  once (see below).
 
 ## Development
 

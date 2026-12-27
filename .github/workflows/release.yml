@@ -62,7 +62,22 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "SmolVM Desktop ${{ github.ref_name }}"
-          releaseBody: "See the assets below to download and install this version."
-          releaseDraft: true
+          releaseBody: |
+            SmolVM Desktop — graphical front-end for [smolvm](https://github.com/smol-machines/smolvm).
+
+            **This release tracks the smolvm version it targets (see the tag).** Install smolvm first, then download the asset for your OS:
+
+            | Platform | Asset |
+            | --- | --- |
+            | Windows | `*_x64-setup.exe` or `*_x64_en-US.msi` |
+            | macOS | `*_aarch64.dmg` (Apple silicon) / `*_x64.dmg` (Intel) |
+            | Debian/Ubuntu | `*.deb` — `sudo apt install ./smolvm-desktop_*.deb` |
+            | Fedora/RHEL | `*.rpm` |
+            | any Linux | `*.AppImage` — `chmod +x` then run |
+
+            macOS builds are unsigned: right-click the app → **Open** once.
+
+            Full instructions: see the README (Install / Using smolvm-desktop).
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
