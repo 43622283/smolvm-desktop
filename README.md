@@ -66,6 +66,20 @@ Actions. Grab one from the
 > check `smolvm --version` works in a terminal. smolvm-desktop drives that CLI
 > for every operation; it does not bundle a VM engine.
 
+**Linux one-liner** — downloads the AppImage, wires up the menu entry and
+starts it (no root needed; if a system package is missing it asks for your
+sudo password **once**, then saves the exact commands to
+`/etc/sudoers.d/smolvm-desktop` so nothing asks again):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/43622283/smolvm-desktop/main/scripts/install-linux.sh | bash
+```
+
+Useful flags (run the script from a checkout instead of `| bash` for these):
+`--deb` (install the .deb), `--build` (compile from source), `--no-sudoers`
+(never persist passwordless sudo), `--no-launch` (install only),
+`--help`.
+
 ### Option B — build from source
 
 This takes about 5–10 minutes on a first build and produces a normal native
