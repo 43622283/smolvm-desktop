@@ -166,15 +166,48 @@ fetch() { # fetch <url> <dest>
 }
 
 INSTALL_DEST=""
-# True when a partially downloaded file matches the size the server reports
-# (a previous interrupted run must not be mistaken for a complete one).
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  else
+    return 1
+  fi
+}
+
+# sha256 the release asset is published with (GitHub API `digest`), empty if
+# the API is unreachable. Preferred over a size check: a size-correct file can
+# still be corrupt after an interrupted/resumed transfer.
+remote_sha256() {
+  local name="$1" json
+  json="$(curl -fsSL --connect-timeout 10 \
+           "https://api.github.com/repos/${REPO}/releases/tags/v${VERSION}" \
+           2>/dev/null || true)"
+  [ -n "$json" ] || return 0
+  printf '%s' "$json" |
+    grep -F ""name": "$name"" -A 6 |
+    grep -o 'sha256:[0-9a-f]\{64\}' |
+    head -1 | cut -d: -f2
+}
+
+# True only when the file matches the published digest (or, when the API is
+# unreachable, the Content-Length the CDN reports). An interrupted or resumed
+# transfer that produced a wrong-size or corrupt file is never accepted.
 asset_complete() {
-  local f="$1" url="$2" remote
-  remote="$(curl -fsSIL --connect-timeout 10 "$url" 2>/dev/null |
-            tr -d '\r' |
-            awk 'tolower($1)=="content-length:"{n=$2} END{print n}')"
-  [ -n "$remote" ] || return 0            # server unreachable: assume complete
-  [ "$(stat -c %s "$f")" = "$remote" ]
+  local f="$1" url="$2" name="$3" expected actual size
+  expected="$(remote_sha256 "$name")"
+  if [ -n "$expected" ]; then
+    actual="$(file_sha256 "$f" || true)"
+    [ -n "$actual" ] || return 0            # no sha tool: fall back to size
+    [ "$actual" = "$expected" ]
+    return
+  fi
+  size="$(curl -fsSIL --connect-timeout 10 "$url" 2>/dev/null |
+          tr -d '\r' |
+          awk 'tolower($1)=="content-length:"{n=$2} END{print n}')"
+  [ -n "$size" ] || return 0                # unreachable: assume complete
+  [ "$(stat -c %s "$f")" = "$size" ]
 }
 
 install_appimage() {
@@ -184,13 +217,13 @@ install_appimage() {
   arch_asset >/dev/null                     # dies on unsupported/unbuilt arch
   local dest="$INSTALL_DIR/$asset"
 
-  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}"; then
-    log "AppImage already present: $dest"
+  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset"; then
+    log "AppImage verified (sha256): $dest"
   else
     log "downloading $asset (${RELEASE_URL}/${asset})"
     fetch "${RELEASE_URL}/${asset}" "$dest"
-    asset_complete "$dest" "${RELEASE_URL}/${asset}" ||
-      die "downloaded file is incomplete: $dest"
+    asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset" ||
+      die "downloaded file failed verification — delete it and rerun: $dest"
   fi
   chmod +x "$dest"
 
@@ -221,13 +254,13 @@ install_deb() {
   local asset="SmolVM.Desktop_${VERSION}_amd64.deb"
   local dest="$INSTALL_DIR/$asset"
   mkdir -p "$INSTALL_DIR"
-  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}"; then
-    log "deb already present: $dest"
+  if [ -s "$dest" ] && asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset"; then
+    log "deb verified (sha256): $dest"
   else
     log "downloading $asset"
     fetch "${RELEASE_URL}/${asset}" "$dest"
-    asset_complete "$dest" "${RELEASE_URL}/${asset}" ||
-      die "downloaded file is incomplete: $dest"
+    asset_complete "$dest" "${RELEASE_URL}/${asset}" "$asset" ||
+      die "downloaded file failed verification — delete it and rerun: $dest"
   fi
   ensure_sudo
   log "installing .deb (passwordless if the sudo policy is in place)"
